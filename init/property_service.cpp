@@ -403,13 +403,16 @@ static std::optional<uint32_t> PropertySet(const std::string& name, const std::s
         prop_info* pi = (prop_info*)__system_property_find(name.c_str());
         if (pi != nullptr) {
             // ro.* properties are actually "write-once", unless the system decides to
-            if (StartsWith(name, "ro.") && !weaken_prop_override_security
-                    && !StartsWith(name, "ro.boot.vbmeta.")) {
+            if (StartsWith(name, "ro.") && !weaken_prop_override_security &&
+                !StartsWith(name, "ro.boot.vbmeta.")) {
                 *error = "Read-only property was already set";
                 return {PROP_ERROR_READ_ONLY_PROPERTY};
             }
 
-            __system_property_update(pi, value.c_str(), valuelen);
+            if (__system_property_update(pi, value.c_str(), valuelen) < 0) {
+                *error = "__system_property_update failed";
+                return {PROP_ERROR_SET_FAILED};
+            }
         } else {
             int rc = __system_property_add(name.c_str(), name.size(), value.c_str(), valuelen);
             if (rc < 0) {
@@ -503,6 +506,8 @@ bool CheckControlPropertyPerms(const std::string& name, const std::string& value
 
 static bool is_exempt(const std::string& name, const std::string& source_context) {
     static const std::vector<std::string> exemption_list = {
+        "persist.sys.",
+        "logpersistd",
         "ro.boot.vbmeta.",
     };
 
@@ -535,7 +540,8 @@ uint32_t CheckPermissions(const std::string& name, const std::string& value,
     const char* type = nullptr;
     property_info_area->GetPropertyInfo(name.c_str(), &target_context, &type);
 
-    if (!is_exempt(name, source_context) && !CheckMacPerms(name, target_context, source_context.c_str(), cr)) {
+    if (!is_exempt(name, source_context) &&
+        !CheckMacPerms(name, target_context, source_context.c_str(), cr)) {
         *error = "SELinux permission check failed";
         return PROP_ERROR_PERMISSION_DENIED;
     }
@@ -1351,8 +1357,6 @@ void PropertyLoadBootDefaults() {
       }
     }
 
-    LoadVbMetaOverrides();
-
     // Restore the normal property override security after init extension is executed
     weaken_prop_override_security = false;
 
@@ -1573,6 +1577,13 @@ static void HandleInitSocket() {
                 // Always enable usb adb if device is booted with debug ramdisk.
                 update_sys_usb_config();
             }
+
+            weaken_prop_override_security = true;
+
+            LoadVbMetaOverrides();
+
+            weaken_prop_override_security = false;
+
             InitPropertySet("ro.persistent_properties.ready", "true");
             persistent_properties_loaded = true;
             break;
