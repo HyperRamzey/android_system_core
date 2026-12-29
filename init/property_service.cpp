@@ -403,8 +403,7 @@ static std::optional<uint32_t> PropertySet(const std::string& name, const std::s
         prop_info* pi = (prop_info*)__system_property_find(name.c_str());
         if (pi != nullptr) {
             // ro.* properties are actually "write-once", unless the system decides to
-            if (StartsWith(name, "ro.") && !weaken_prop_override_security &&
-                !StartsWith(name, "ro.boot.vbmeta.")) {
+            if (StartsWith(name, "ro.") && !weaken_prop_override_security) {
                 *error = "Read-only property was already set";
                 return {PROP_ERROR_READ_ONLY_PROPERTY};
             }
@@ -504,20 +503,6 @@ bool CheckControlPropertyPerms(const std::string& name, const std::string& value
     return CheckMacPerms(control_string_full, target_context_full, source_context.c_str(), cr);
 }
 
-static bool is_exempt(const std::string& name, const std::string& source_context) {
-    static const std::vector<std::string> exemption_list = {
-        "persist.sys.",
-        "logpersistd",
-        "ro.boot.vbmeta.",
-    };
-
-    return std::any_of(exemption_list.begin(), exemption_list.end(),
-        [&](const std::string& exempt) {
-            return name.find(exempt) != std::string::npos ||
-                   source_context.find(exempt) != std::string::npos;
-        });
-}
-
 // This returns one of the enum of PROP_SUCCESS or PROP_ERROR*.
 uint32_t CheckPermissions(const std::string& name, const std::string& value,
                           const std::string& source_context, const ucred& cr, std::string* error) {
@@ -540,8 +525,7 @@ uint32_t CheckPermissions(const std::string& name, const std::string& value,
     const char* type = nullptr;
     property_info_area->GetPropertyInfo(name.c_str(), &target_context, &type);
 
-    if (!is_exempt(name, source_context) &&
-        !CheckMacPerms(name, target_context, source_context.c_str(), cr)) {
+    if (!CheckMacPerms(name, target_context, source_context.c_str(), cr)) {
         *error = "SELinux permission check failed";
         return PROP_ERROR_PERMISSION_DENIED;
     }
@@ -1208,7 +1192,6 @@ static void SetSafetyNetProps() {
         {"oplusboot.verifiedbootstate", "green"},
         {"ro.oem_unlock_supported", "0"},
         {"ro.crypto.state", "encrypted"},
-        {"ro.boot.flash.locked", "1"},
         {"ro.is_ever_orange", "0"},
         {"ro.secureboot.devicelock", "1"},
         {"ro.secureboot.lockstate", "locked"}
@@ -1578,11 +1561,12 @@ static void HandleInitSocket() {
                 update_sys_usb_config();
             }
 
-            weaken_prop_override_security = true;
-
-            LoadVbMetaOverrides();
-
-            weaken_prop_override_security = false;
+            if (SPOOF_SAFETYNET && !IsRecoveryMode() &&
+                !android::base::GetBoolProperty("ro.debuggable", false)) {
+                weaken_prop_override_security = true;
+                LoadVbMetaOverrides();
+                weaken_prop_override_security = false;
+            }
 
             InitPropertySet("ro.persistent_properties.ready", "true");
             persistent_properties_loaded = true;

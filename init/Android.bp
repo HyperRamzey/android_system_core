@@ -457,7 +457,6 @@ init_first_stage_cc_defaults {
         "-DSHUTDOWN_ZERO_TIMEOUT=0",
         "-DLOG_UEVENTS=0",
         "-DSEPOLICY_VERSION=30", // TODO(jiyong): externalize the version number
-        "-DSPOOF_SAFETYNET=1",
     ] + GLOBAL_HWASAN_OPTIONS,
 
     product_variables: {
@@ -480,12 +479,6 @@ init_first_stage_cc_defaults {
 
                 "-UDUMP_ON_UMOUNT_FAILURE",
                 "-DDUMP_ON_UMOUNT_FAILURE=1",
-                // Same reason as init_defaults above: keep the spoof on user
-                // (release/gapps) builds, disable it on debuggable builds so the
-                // testing product's userdebug/ro.debuggable=1 actually reach
-                // runtime (ro.* props set here win over build.prop).
-                "-USPOOF_SAFETYNET",
-                "-DSPOOF_SAFETYNET=0",
             ],
         },
 
